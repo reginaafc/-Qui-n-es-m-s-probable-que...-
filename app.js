@@ -35,8 +35,6 @@ const QUESTIONS = [
   "¿Quién es más probable que se reporte enfermo por tener cruda?"
 ];
 
-const ROUND_SECONDS = 30;
-
 // ===================== SONIDOS (WEB AUDIO API) =====================
 let audioCtx = null;
 let isMuted = false;
@@ -68,10 +66,6 @@ function playTone(freq, duration = 0.12, type = "sine", volume = 0.14, delay = 0
   gain.connect(audioCtx.destination);
   osc.start(now);
   osc.stop(now + duration + 0.02);
-}
-
-function sfxTick(urgent = false) {
-  playTone(urgent ? 880 : 620, 0.07, "triangle", 0.12);
 }
 
 function sfxCloseVote() {
@@ -199,10 +193,8 @@ if (!isConfigured) {
 const app = initializeApp(firebaseConfig);
 const db = getDatabase(app);
 const roomRef = ref(db, `rooms/${ROOM_ID}`);
-const playersRef = ref(db, `rooms/${ROOM_ID}/players`);
 const votesRef = ref(db, `rooms/${ROOM_ID}/votes`);
 const stateRef = ref(db, `rooms/${ROOM_ID}/state`);
-const scoresRef = ref(db, `rooms/${ROOM_ID}/scores`);
 
 // ===================== ROUTING =====================
 const params = new URLSearchParams(window.location.search);
@@ -227,8 +219,6 @@ function initHost() {
     `https://api.qrserver.com/v1/create-qr-code/?size=240x240&margin=6&data=${encodeURIComponent(joinUrl)}`;
 
   let roomData = null;
-  let timerInterval = null;
-  let lastBeepSec = null;
   let isRevealing = false;
 
   // Botón silenciar
@@ -243,14 +233,12 @@ function initHost() {
   const resetRoom = async () => {
     const ok = confirm("¿Reiniciar la sala completa y borrar los puntajes?");
     if (!ok) return;
-    stopTimer();
     await set(roomRef, {
       state: {
         phase: "lobby",
         roundIndex: 0,
         order: [],
         questionText: "",
-        endsAt: 0,
         winners: [],
         ranked: []
       },
@@ -280,7 +268,6 @@ function initHost() {
         roundIndex: 0,
         order,
         questionText: QUESTIONS[order[0]],
-        endsAt: Date.now() + ROUND_SECONDS * 1000,
         winners: [],
         ranked: []
       }
@@ -304,50 +291,9 @@ function initHost() {
     goNextRound();
   });
 
-  function stopTimer() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
-    lastBeepSec = null;
-  }
-
-  function startTimer(endsAt) {
-    stopTimer();
-    const bar = document.getElementById("host-timer-bar");
-    const num = document.getElementById("host-timer-num");
-
-    const tick = () => {
-      const remainingMs = Math.max(0, endsAt - Date.now());
-      const sec = Math.ceil(remainingMs / 1000);
-      const pct = (remainingMs / (ROUND_SECONDS * 1000)) * 100;
-
-      bar.style.width = `${pct}%`;
-      num.textContent = sec;
-
-      const urgent = sec <= 5 && sec > 0;
-      bar.classList.toggle("urgent", urgent);
-      num.classList.toggle("urgent", urgent);
-
-      if (urgent && sec !== lastBeepSec) {
-        lastBeepSec = sec;
-        sfxTick(true);
-      }
-
-      if (remainingMs <= 0) {
-        stopTimer();
-        revealResults();
-      }
-    };
-
-    tick();
-    timerInterval = setInterval(tick, 120);
-  }
-
   async function revealResults() {
     if (isRevealing || !roomData || !roomData.state || roomData.state.phase !== "question") return;
     isRevealing = true;
-    stopTimer();
 
     try {
       const votesSnap = await get(votesRef);
@@ -371,7 +317,6 @@ function initHost() {
         state: {
           ...roomData.state,
           phase: "results",
-          endsAt: 0,
           winners,
           ranked,
           totalVotes
@@ -391,8 +336,7 @@ function initHost() {
       launchConfetti(4800);
       sfxFanfare();
       await update(stateRef, {
-        phase: "final",
-        endsAt: 0
+        phase: "final"
       });
       return;
     }
@@ -404,7 +348,6 @@ function initHost() {
         roundIndex: nextIdx,
         order,
         questionText: QUESTIONS[order[nextIdx]],
-        endsAt: Date.now() + ROUND_SECONDS * 1000,
         winners: [],
         ranked: []
       }
@@ -420,7 +363,6 @@ function initHost() {
     const roundLabel = document.getElementById("host-round-indicator");
 
     if (state.phase === "lobby") {
-      stopTimer();
       showOnly(hostSections, "host-lobby");
       roundLabel.textContent = "Lobby";
       btnSkip.classList.add("hidden");
@@ -460,18 +402,13 @@ function initHost() {
         pillsWrap.appendChild(pill);
       });
 
-      if (!timerInterval && state.endsAt) {
-        startTimer(state.endsAt);
-      }
-
-      // Cerrar ronda automáticamente si todos los conectados ya votaron
+      // Cerrar ronda automáticamente cuando todos los conectados ya votaron
       if (connectedPlayers.length > 0 && votedList.length >= connectedPlayers.length) {
         revealResults();
       }
     }
 
     if (state.phase === "results") {
-      stopTimer();
       showOnly(hostSections, "host-results");
       btnSkip.classList.remove("hidden");
 
@@ -518,7 +455,6 @@ function initHost() {
     }
 
     if (state.phase === "final") {
-      stopTimer();
       showOnly(hostSections, "host-final");
       roundLabel.textContent = "Final";
       btnSkip.classList.add("hidden");
@@ -568,7 +504,6 @@ function initPlayer() {
 
   let myName = sessionStorage.getItem("nye_player_name") || null;
   let roomData = null;
-  let timerInterval = null;
 
   const badge = document.getElementById("player-identity-badge");
 
@@ -602,26 +537,6 @@ function initPlayer() {
     if (myName) await releaseName(myName);
     renderPlayerView();
   });
-
-  function stopPlayerTimer() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
-  }
-
-  function startPlayerTimer(endsAt) {
-    stopPlayerTimer();
-    const badgeTimer = document.getElementById("player-timer-badge");
-    const tick = () => {
-      const sec = Math.ceil(Math.max(0, endsAt - Date.now()) / 1000);
-      badgeTimer.textContent = `${sec}s`;
-      badgeTimer.classList.toggle("urgent", sec <= 5 && sec > 0);
-      if (sec <= 0) stopPlayerTimer();
-    };
-    tick();
-    timerInterval = setInterval(tick, 200);
-  }
 
   function renderNameSelection(takenMap) {
     const grid = document.getElementById("player-name-grid");
@@ -667,7 +582,6 @@ function initPlayer() {
     }
 
     if (!myName) {
-      stopPlayerTimer();
       showOnly(playerSections, "player-select");
       renderNameSelection(playersMap);
       return;
@@ -677,7 +591,6 @@ function initPlayer() {
     badge.classList.remove("hidden");
 
     if (state.phase === "lobby") {
-      stopPlayerTimer();
       showOnly(playerSections, "player-lobby");
       document.getElementById("player-welcome-name").textContent = `¡Hola, ${myName}!`;
     }
@@ -685,7 +598,6 @@ function initPlayer() {
     if (state.phase === "question") {
       const myVote = votesMap[myName];
       if (myVote) {
-        stopPlayerTimer();
         showOnly(playerSections, "player-voted");
         document.getElementById("player-voted-target").textContent = myVote;
         return;
@@ -708,12 +620,9 @@ function initPlayer() {
         });
         voteGrid.appendChild(btn);
       });
-
-      if (state.endsAt) startPlayerTimer(state.endsAt);
     }
 
     if (state.phase === "results") {
-      stopPlayerTimer();
       showOnly(playerSections, "player-result");
       const winners = state.winners || [];
       const iWon = winners.includes(myName);
@@ -731,7 +640,6 @@ function initPlayer() {
     }
 
     if (state.phase === "final") {
-      stopPlayerTimer();
       showOnly(playerSections, "player-final");
       const myScore = (roomData.scores && roomData.scores[myName]) || 0;
       document.getElementById("player-final-summary").textContent =
