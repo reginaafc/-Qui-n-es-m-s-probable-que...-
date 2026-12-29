@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>¿Quién es más probable que...? · Año Nuevo</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800;900&family=Playfair+Display:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Fondo de destellos y canvas de confeti -->
+  <div class="sparkles" aria-hidden="true"></div>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Aviso si Firebase aún no está configurado -->
+  <div id="config-warning" class="config-warning hidden">
+    ⚠️ Configura tus credenciales en <code>firebase-config.js</code> antes de jugar.
+  </div>
+
+  <!-- PANTALLA DE INICIO (si no hay ?role= en la URL) -->
+  <main id="view-landing" class="view view-landing hidden">
+    <div class="landing-card">
+      <div class="badge-nye">✨ EDICIÓN AÑO NUEVO ✨</div>
+      <h1 class="landing-title">¿Quién es más probable que...?</h1>
+      <p class="landing-subtitle">Elige cómo quieres entrar a la partida familiar</p>
+      <div class="landing-actions">
+        <a href="?role=host" class="btn btn-gold btn-lg">
+          📺 Abrir en TV / Compu <span class="btn-sub">(Host)</span>
+        </a>
+        <a href="?role=player" class="btn btn-outline btn-lg">
+          📱 Entrar desde Celular <span class="btn-sub">(Jugador)</span>
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <!-- VISTA HOST (TV / 16:9 / SIN SCROLL) -->
+  <main id="view-host" class="view view-host hidden">
+    <!-- Barra superior discreta del Host -->
+    <header class="host-topbar">
+      <div class="host-brand">
+        <span class="spark-icon">🥂</span>
+        <span>¿Quién es más probable que...?</span>
+      </div>
+      <div class="host-round-pill" id="host-round-indicator">Lobby</div>
+      <div class="host-controls">
+        <button id="btn-mute" class="icon-btn" title="Silenciar / Activar sonido">🔊</button>
+        <button id="btn-skip" class="icon-btn icon-btn-text hidden" title="Avanzar / Saltar">Avanzar ⏭</button>
+        <button id="btn-reset" class="icon-btn icon-btn-danger" title="Reiniciar partida">↺ Reiniciar</button>
+      </div>
+    </header>
+
+    <!-- Host: LOBBY -->
+    <section id="host-lobby" class="host-stage">
+      <div class="lobby-grid">
+        <div class="lobby-qr-panel">
+          <div class="qr-frame">
+            <img id="qr-image" alt="Código QR para unirse" />
+          </div>
+          <p class="join-label">Escanea para unirte o entra a:</p>
+          <p id="join-url" class="join-url"></p>
+        </div>
+
+        <div class="lobby-players-panel">
+          <div class="lobby-header-row">
+            <h2>Jugadores conectados</h2>
+            <span class="player-count-badge" id="lobby-count">0 / 10</span>
+          </div>
+          <div id="lobby-players-grid" class="lobby-players-grid"></div>
+
+          <div class="lobby-start-row">
+            <label class="shuffle-toggle">
+              <input type="checkbox" id="chk-shuffle" />
+              <span>Mezclar preguntas</span>
+            </label>
+            <button id="btn-start-game" class="btn btn-gold btn-xl" disabled>
+              Iniciar Juego ✨
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Host: PREGUNTA ACTIVA -->
+    <section id="host-question" class="host-stage hidden">
+      <div class="timer-row">
+        <div class="timer-bar-wrap">
+          <div id="host-timer-bar" class="timer-bar"></div>
+        </div>
+        <div id="host-timer-num" class="timer-num">20</div>
+      </div>
+
+      <div class="question-card">
+        <p class="question-kicker" id="host-question-kicker">Ronda 1 de 18</p>
+        <h2 id="host-question-text" class="question-text"></h2>
+      </div>
+
+      <div class="votes-status">
+        <div class="votes-counter">
+          <span id="host-votes-count">0 / 0</span> votos recibidos
+        </div>
+        <div id="host-voted-pills" class="voted-pills"></div>
+      </div>
+    </section>
+
+    <!-- Host: RESULTADOS DE LA RONDA (TOP 3) -->
+    <section id="host-results" class="host-stage hidden">
+      <div class="results-question" id="host-results-question"></div>
+
+      <div class="winner-banner" id="winner-banner">
+        ¡<span id="winner-names"></span> te toca gomita de vodka!
+      </div>
+
+      <div id="podium-container" class="podium-container"></div>
+
+      <div class="results-footer">
+        <button id="btn-next-round" class="btn btn-gold btn-lg">
+          Siguiente Ronda →
+        </button>
+      </div>
+    </section>
+
+    <!-- Host: RESUMEN FINAL -->
+    <section id="host-final" class="host-stage hidden">
+      <div class="final-header">
+        <p class="badge-nye">🏆 FIN DE LAS 18 RONDAS 🏆</p>
+        <h2 class="final-title">Ranking de Gomitas de Vodka</h2>
+      </div>
+      <div id="final-ranking" class="final-ranking"></div>
+      <div class="results-footer">
+        <button id="btn-final-restart" class="btn btn-gold btn-xl">
+          🥂 Nueva Partida (Limpiar Sala)
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <!-- VISTA JUGADOR (CELULAR / MOBILE-FIRST) -->
+  <main id="view-player" class="view view-player hidden">
+    <header class="player-topbar">
+      <div class="player-brand">🥂 Año Nuevo</div>
+      <div id="player-identity-badge" class="player-identity hidden"></div>
+    </header>
+
+    <!-- Jugador: SELECCIÓN DE NOMBRE -->
+    <section id="player-select" class="player-stage">
+      <h1 class="player-title">¿Quién eres?</h1>
+      <p class="player-subtitle">Elige tu nombre para entrar a la partida</p>
+      <div id="player-name-grid" class="player-name-grid"></div>
+      <p class="player-hint">¿Tu nombre aparece bloqueado por error? Toca el ícono 🔓 para liberarlo.</p>
+    </section>
+
+    <!-- Jugador: ESPERA EN LOBBY -->
+    <section id="player-lobby" class="player-stage hidden">
+      <div class="status-card">
+        <div class="status-emoji">🎉</div>
+        <h2 id="player-welcome-name">¡Listo!</h2>
+        <p>Ya estás dentro de la sala.<br />Esperando a que la TV inicie el juego...</p>
+        <button id="btn-change-name" class="btn btn-outline btn-sm">Cambiar nombre</button>
+      </div>
+    </section>
+
+    <!-- Jugador: VOTACIÓN -->
+    <section id="player-vote" class="player-stage hidden">
+      <div class="player-timer-row">
+        <span id="player-round-label">Ronda 1 / 18</span>
+        <span id="player-timer-badge" class="player-timer-badge">20s</span>
+      </div>
+      <h2 id="player-question-text" class="player-question"></h2>
+      <div id="player-vote-grid" class="player-vote-grid"></div>
+    </section>
+
+    <!-- Jugador: VOTO REGISTRADO -->
+    <section id="player-voted" class="player-stage hidden">
+      <div class="status-card">
+        <div class="status-emoji">✅</div>
+        <h2>Voto registrado</h2>
+        <p>Votaste por <strong id="player-voted-target" class="gold-text"></strong>.</p>
+        <p class="muted-text">Esperando a los demás...</p>
+      </div>
+    </section>
+
+    <!-- Jugador: RESULTADO DE RONDA -->
+    <section id="player-result" class="player-stage hidden">
+      <div id="player-result-card" class="status-card">
+        <div id="player-result-emoji" class="status-emoji">🍸</div>
+        <h2 id="player-result-title">¡Resultados en la TV!</h2>
+        <p id="player-result-desc"></p>
+      </div>
+    </section>
+
+    <!-- Jugador: RESUMEN FINAL -->
+    <section id="player-final" class="player-stage hidden">
+      <div class="status-card">
+        <div class="status-emoji">🥂</div>
+        <h2>¡Feliz Año Nuevo!</h2>
+        <p id="player-final-summary"></p>
+        <p class="muted-text">Mira el ranking completo en la TV.</p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
