@@ -35,7 +35,7 @@ const QUESTIONS = [
   "¿Quién es más probable que se reporte enfermo por tener cruda?"
 ];
 
-const ROUND_SECONDS = 20;
+const ROUND_SECONDS = 30;
 
 // ===================== SONIDOS (WEB AUDIO API) =====================
 let audioCtx = null;
